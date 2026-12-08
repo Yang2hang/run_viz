@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Run report</title>
+<meta name="claude:search" content="An interactive report for one recorded run from a running watch. It plots heart rate, pace, grade-adjusted pace (GAP) and elevation over distance or time with laps shaded, a route trace coloured by heart rate, a rep-by-rep effort and heart rate chart, a lap scatter of heart rate against effort, and a full lap table. Similar to a training log or sports watch activity analysis.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a coach's analysis sheet, calm and exact.
+   IDEA: the after-run printout from a sports lab: stacked traces, laps ruled across them.
+   PICTURE: stacked traces on one distance/time axis with lap bands; route trace beside rep chart.
+   COLOUR and TYPE: white / near-black, HR red, GAP blue, raw pace grey, COROS orange; Inter.
+   LAYOUT: finding + notes + key figures, the trace panel, route | reps, scatter | method, lap table. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#15181b);--panel:light-dark(#f3f5f7,#1d2125);--ink:light-dark(#101418,#eef0f2);--muted:light-dark(#5d6670,#9aa3ab);--grid:light-dark(#e3e6ea,#2c3136);--axis:light-dark(#c2c7cc,#474d53);
+--hr:light-dark(#dc3c3d,#eb6263);--gap:light-dark(#257de0,#338ced);--pace:light-dark(#9aa3ab,#6b737b);--coros:light-dark(#f47230,#e76624);--elev:light-dark(#cfd4d9,#3a4046);--work:light-dark(rgba(37,125,224,.07),rgba(51,140,237,.10));--sel:light-dark(rgba(16,20,24,.13),rgba(255,255,255,.16))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding:clamp(22px,3.2vw,48px) max(4vw,16px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,44px);line-height:1.08;font-weight:700;margin:0 0 8px;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:20px;margin:0 0 4px;font-weight:600}
+p{margin:0 0 8px;max-width:75ch}.muted{color:var(--muted)}.small{font-size:13px}
+ul.notes{margin:14px 0 0;padding-left:20px;max-width:85ch}ul.notes li{margin:4px 0}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:20px}
+.kpi{background:var(--panel);border-radius:10px;padding:14px 16px}
+.kpi b{display:block;font-size:clamp(22px,2.6vw,30px);font-weight:700;line-height:1.15;white-space:nowrap}
+.kpi span{font-size:13px;color:var(--muted)}
+.card{background:var(--panel);border-radius:12px;padding:16px;margin-top:16px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}.two>.card{margin-top:16px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:8px 0}
+.seg{display:inline-flex;background:var(--bg);border-radius:8px;padding:3px;gap:3px}
+.seg button{font:inherit;font-size:14px;border:0;border-radius:6px;padding:8px 12px;min-height:40px;background:transparent;color:var(--muted);cursor:pointer;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--axis)}
+label.ck{display:inline-flex;gap:6px;align-items:center;font-size:14px;color:var(--muted);min-height:40px;cursor:pointer}
+label.ck input{width:18px;height:18px;accent-color:var(--gap)}
+button:focus-visible,tr:focus-visible,input:focus-visible{outline:2px solid var(--gap);outline-offset:2px}
+#ts{height:640px}#rt{height:420px}#rp{height:420px}#sc{height:400px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--grid)}
+th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
+th{font-weight:600;color:var(--muted);font-size:13px;vertical-align:bottom}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--work)}tbody tr.on{background:var(--sel)}
+tr.rec td{color:var(--muted)}.tag{font-size:12px;color:var(--muted)}
+details{margin-top:16px}summary{cursor:pointer;font-weight:600;min-height:32px}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){#ts{height:560px}table{font-size:13px}}
+</style></head><body>
+<header class="band">
+<h1 id="h1"></h1>
+<p class="muted" id="sub"></p>
+<ul class="notes" id="notes"></ul>
+<div class="kpis" id="kpis"></div>
+</header>
+<main class="band" style="padding-top:0">
+<section class="card">
+<h2>The run, second by second</h2>
+<p class="small muted">Hover to read every metric at one moment (the route marker follows). Blue bands are work laps. Click a lap in any chart or the table to highlight it everywhere.</p>
+<div class="ctl">
+<div class="seg" role="group" aria-label="X axis" id="xSeg"><button data-v="d" aria-pressed="true">Distance</button><button data-v="t" aria-pressed="false">Time</button></div>
+<div class="seg" role="group" aria-label="Bottom panel" id="bSeg"><button data-v="alt" aria-pressed="true">Elevation</button><button data-v="power" aria-pressed="false">Power</button><button data-v="cad" aria-pressed="false">Cadence</button><button data-v="stride" aria-pressed="false">Stride</button></div>
+<label class="ck"><input type="checkbox" id="ckEff"> COROS Effort Pace</label>
+</div>
+<div id="ts"></div>
+</section>
+<div class="two">
+<section class="card">
+<h2>Route</h2>
+<p class="small muted">Shape only, in <span data-u="RT">metres</span> from the start (no map, no coordinates). Coloured by the metric you pick.</p>
+<div class="ctl"><div class="seg" role="group" aria-label="Route colour" id="rSeg"><button data-v="hr" aria-pressed="true">Heart rate</button><button data-v="gap" aria-pressed="false">GAP</button><button data-v="alt" aria-pressed="false">Elevation</button></div></div>
+<div id="rt"></div>
+</section>
+<section class="card">
+<h2>Rep by rep</h2>
+<p class="small muted">Work laps only. Top: GAP (blue) against raw pace (grey) and COROS Effort Pace (orange). Middle: heart rate. Bottom: <span data-u="ME">metres</span> travelled per heartbeat at GAP, a simple efficiency score.</p>
+<div id="rp"></div>
+</section>
+</div>
+<div class="two">
+<section class="card">
+<h2>Lap heart rate against effort</h2>
+<p class="small muted">Every lap; filled dots are work laps, rings are recoveries, squares are warm-up and cool-down. Darker means later in the run, so drift shows as dark dots sitting higher.</p>
+<div class="seg" role="group" aria-label="Effort axis" id="eSeg" style="margin:8px 0"><button data-v="gap_s" aria-pressed="true">GAP</button><button data-v="pace_s" aria-pressed="false">Raw pace</button><button data-v="effort_s" aria-pressed="false">COROS effort</button></div>
+<div id="sc"></div>
+</section>
+<section class="card">
+<h2>How the numbers are made</h2>
+<p class="small">GAP comes from the Minetti (2002) cost-of-running curve: each second’s grade sets the energy cost per metre, multiplied by speed gives metabolic power, and GAP is the flat pace with the same power. Lap GAP is total energy over total time, so rolling laps are not flattened to their net grade.</p>
+<p class="small">Grade comes from the barometric altitude (1 m steps), smoothed over about 30 s and measured over about 20 s of distance. Lap heart rate leaves out the first 60 s of work laps and the 60 s after any pause, while HR catches up. Recoveries use the whole lap.</p>
+<p class="small">“COROS effort” is the Effort Pace field the watch writes into the file; COROS does not publish its formula. Power, cadence and stride come straight from the watch.</p>
+<p class="small muted" id="meta"></p>
+</section>
+</div>
+<section class="card">
+<h2>Laps</h2>
+<div class="scroll"><table><thead><tr><th>Lap</th><th>Type</th><th>Dist</th><th>Time</th><th>Pace</th><th>GAP</th><th>COROS<br>effort</th><th>Gain / loss</th><th>HR</th><th>Max</th><th><span data-u="EU">m</span> / beat</th><th>Power</th><th>Cadence</th></tr></thead><tbody id="tb"></tbody></table></div>
+</section>
+</main>
+<span id="probe" style="position:absolute;visibility:hidden"></span>
+<script>const DATA=/*DATA*/null;</script>
+<!--PLOTLY-->
+<script>
+{
+if(!window.Plotly){document.querySelector('main').insertAdjacentHTML('afterbegin','<p class="card">The charting library (Plotly) did not load. Rebuild the report with the plotly Python package installed so it is embedded, or open the file with an internet connection.</p>');throw new Error('Plotly missing')}
+const D=DATA,S=D.s,L=D.laps,N=S.t.length,$=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mmss=s=>{if(s==null)return '–';s=Math.round(s);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const hms=s=>{s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s%60).padStart(2,'0')};
+const KIND={work:'Work',recovery:'Recovery',warmup:'Warm-up',cooldown:'Cool-down'};
+const work=L.filter(l=>l.kind==='work');
+const T=D.totals;
+// ---- units: data arrives metric; convert once here ----
+const IMP=D.units!=='metric',MI=1609.344,FT=3.28084;
+const PU=IMP?'/mi':'/km',DU=IMP?'mi':'km',EU=IMP?'ft':'m';
+const pc=v=>v==null?null:(IMP?v*MI/1000:v);            // s per km -> s per mile
+const dk=v=>v==null?null:v/(IMP?MI:1000);               // metres -> mi or km
+const el=v=>v==null?null:(IMP?v*FT:v);                  // metres -> ft
+['pace','gap','eff'].forEach(k=>S[k]=S[k].map(pc));S.alt=S.alt.map(el);S.stride=S.stride.map(el);
+S.x=S.x.map(dk);S.y=S.y.map(dk);
+L.forEach(l=>{['pace','pace_s','gap_s','effort_s'].forEach(k=>l[k]=pc(l[k]));l.gain=Math.round(el(l.gain));l.loss=Math.round(el(l.loss));if(l.mpb!=null)l.mpb=el(l.mpb)});
+if(D.reps.gap)D.reps.gap=pc(D.reps.gap);
+T.gain=Math.round(el(T.gain));T.loss=Math.round(el(T.loss));
+document.querySelectorAll('[data-u]').forEach(e=>e.textContent=({PU,DU,EU,ME:IMP?'feet':'metres',RT:IMP?'miles':'metres'})[e.dataset.u]);
+
+// ---- header ----
+$('h1').textContent=D.headline||`${D.name}: heart rate against effort`;
+document.title=D.name+' · run report';
+$('sub').textContent=[D.name,D.when,dk(T.dist).toFixed(2)+' '+DU,hms(T.timer)+' moving',T.temp!=null?T.temp+' °C':null,D.device].filter(Boolean).join(' · ');
+$('notes').innerHTML=D.notes.map(n=>`<li>${esc(n)}</li>`).join('');
+const f=work[0],pk=work.length?work.reduce((a,b)=>b.hr>a.hr?b:a):null;
+$('kpis').innerHTML=[
+  [D.reps.gap?mmss(D.reps.gap)+' '+PU:'–',`Average GAP over ${D.reps.n} work laps`],
+  [pk&&f?'+'+Math.round(pk.hr-f.hr)+' bpm':'–','Rep heart rate rise, first to peak'],
+  [pk&&f?((pk.mpb/f.mpb-1)*100).toFixed(0).replace('-','−')+'%':'–',`Change in ${IMP?'feet':'metres'} per heartbeat`],
+  ['+'+T.gain+' / −'+T.loss+' '+EU,'Total climb / descent']
+].map(([b,s])=>`<div class="kpi"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+$('meta').textContent=`Average HR ${T.hr} bpm, max ${T.hrmax}. Average power ${T.power} W. Elapsed ${hms(T.elapsed)} including pauses.`;
+
+// ---- state ----
+let sel=null,X='d',B='alt',eff=false,RC='hr',EK='gap_s';
+const probe=$('probe');
+const col=v=>{probe.style.color=`var(${v})`;return getComputedStyle(probe).color};
+const ticks=(lo,hi,st=30)=>{const v=[];for(let s=Math.ceil(lo/st)*st;s<=hi;s+=st)v.push(s);return{tickvals:v,ticktext:v.map(mmss)}};
+const seqScale=[[0,'#b6d5f8'],[.35,'#6aabf1'],[.7,'#2370cd'],[1,'#0e3d7e']];
+const hrScale=[[0,'#fde0d6'],[.4,'#f8a07e'],[.75,'#e2513c'],[1,'#8f1d1e']];
+const BOT={alt:['Elevation',EU,S.alt,''],power:['Power','W',S.power,'%{y} W'],cad:['Cadence','spm',S.cad,'%{y} spm'],stride:['Stride',EU,S.stride,'']};
+// x arrays with a break (null) at pauses so time-mode lines do not bridge them
+const xv=i=>X==='d'?dk(S.d[i]):S.t[i]/60;
+function cols(arrs){const o=arrs.map(()=>[]),x=[];for(let i=0;i<N;i++){if(i&&S.t[i]-S.t[i-1]>3){x.push(null);o.forEach(a=>a.push(null))}x.push(xv(i));arrs.forEach((a,k)=>o[k].push(a[i]))}return[x,...o]}
+const lapX=l=>X==='d'?[dk(l.d0),dk(l.d1)]:[l.t0/60,l.t1/60];
+const base={responsive:true,displaylogo:false,modeBarButtonsToRemove:['lasso2d','select2d','autoScale2d']};
+
+function C(){return{ink:col('--ink'),mu:col('--muted'),grid:col('--grid'),ax:col('--axis'),hr:col('--hr'),gap:col('--gap'),pace:col('--pace'),co:col('--coros'),el:col('--elev'),work:col('--work'),sel:col('--sel'),bg:col('--panel')}}
+function lay(c,extra){return Object.assign({paper_bgcolor:'rgba(0,0,0,0)',plot_bgcolor:'rgba(0,0,0,0)',font:{family:'Inter,system-ui,sans-serif',size:12,color:c.mu},hoverlabel:{bgcolor:c.bg,bordercolor:c.ax,font:{color:c.ink}}},extra)}
+const ax=(c,o)=>Object.assign({gridcolor:c.grid,zeroline:false,linecolor:c.ax,title:{font:{size:12,color:c.mu}}},o);
+
+function drawTS(c){
+  const [x,hr,pace,gap,ef,bot,gr,li]=cols([S.hr,S.pace,S.gap,S.eff,BOT[B][2],S.grade,S.lap]);
+  const shapes=L.map(l=>{const [a,b]=lapX(l);return{type:'rect',xref:'x',yref:'paper',x0:a,x1:b,y0:0,y1:1,line:{width:0},layer:'below',fillcolor:l.n-1===sel?c.sel:(l.kind==='work'?c.work:'rgba(0,0,0,0)')}});
+  const ann=work.map((l,k)=>{const [a,b]=lapX(l);return{xref:'x',yref:'paper',x:(a+b)/2,y:1.03,text:'R'+(k+1),showarrow:false,font:{size:11,color:l.n-1===sel?c.ink:c.mu}}});
+  const [,P2,G2,E2,A2,W2,C2,R2]=cols([S.pace,S.gap,S.eff,S.alt,S.power,S.cad,S.stride]);
+  const info=li.map((v,i)=>v==null?'':`<b>Lap ${v+1} · ${KIND[L[v].kind]}</b><br>HR ${hr[i]??'–'} bpm<br>Pace ${mmss(P2[i])} · GAP ${mmss(G2[i])}`+(eff?` · COROS ${mmss(E2[i])}`:'')+`<br>${A2[i]!=null?A2[i].toFixed(0):'–'} ${EU} · grade ${gr[i]??'–'}%<br>${W2[i]??'–'} W · ${C2[i]??'–'} spm · ${R2[i]!=null?R2[i].toFixed(2):'–'} ${EU} stride`);
+  const H={customdata:info,hovertemplate:'%{customdata}<extra></extra>'},Q={hoverinfo:'skip'};
+  const tr=[
+    {x,y:hr,yaxis:'y',name:'Heart rate',line:{color:c.hr,width:1.8},...H},
+    {x,y:pace,yaxis:'y2',name:'Pace',line:{color:c.pace,width:1.2},...Q},
+    {x,y:gap,yaxis:'y2',name:'GAP',line:{color:c.gap,width:1.8},...H},
+    {x,y:bot,yaxis:'y3',name:BOT[B][0],line:{color:B==='alt'?c.pace:c.ink,width:B==='alt'?1:1.2},fill:B==='alt'?'tozeroy':'none',fillcolor:c.el,...H}];
+  if(eff)tr.splice(3,0,{x,y:ef,yaxis:'y2',name:'COROS effort',line:{color:c.co,width:1.2},...Q});
+  const bv=BOT[B][2].filter(v=>v!=null).sort((a,b)=>a-b),q=p=>bv[Math.floor(p*(bv.length-1))];
+  const brange=B==='alt'?[bv[0]-6,bv[bv.length-1]+4]:[q(.02)*.92,q(.995)*1.04];
+  Plotly.react('ts',tr,lay(c,{margin:{l:56,r:12,t:26,b:40},hovermode:'x',shapes,annotations:ann,legend:{orientation:'h',x:0,y:-.08,font:{color:c.ink}},
+    xaxis:ax(c,{anchor:'y3',ticksuffix:X==='d'?' '+DU:' min',hoverformat:X==='d'?'.2f':'.1f',showspikes:true,spikemode:'across',spikethickness:1,spikecolor:c.mu,spikedash:'solid',spikesnap:'cursor'}),
+    yaxis:ax(c,{domain:[.66,1],fixedrange:true,title:{text:'HR (bpm)'}}),
+    yaxis2:ax(c,{domain:[.3,.62],fixedrange:true,range:[pc(390),pc(200)],...ticks(pc(200),pc(390),IMP?60:30),title:{text:'Pace '+PU}}),
+    yaxis3:ax(c,{domain:[0,.24],fixedrange:true,range:brange,title:{text:BOT[B][0]+' ('+BOT[B][1]+')'}})}),base);
+}
+function drawRT(c){
+  const v={hr:S.hr,gap:S.gap,alt:S.alt}[RC],lab={hr:'bpm',gap:'GAP',alt:EU}[RC];
+  const vv=v.filter(x=>x!=null).sort((a,b)=>a-b),q=p=>vv[Math.floor(p*(vv.length-1))];
+  const tr=[{type:'scattergl',x:S.x,y:S.y,mode:'markers',marker:{size:4,color:v,colorscale:RC==='hr'?hrScale:seqScale,reversescale:RC==='gap',cmin:q(.03),cmax:q(.97),
+      colorbar:{thickness:10,len:.8,outlinewidth:0,tickfont:{color:c.mu},title:{text:lab,font:{color:c.mu,size:12}},...(RC==='gap'?ticks(q(.03),q(.97),30):{})}},
+      customdata:S.hr.map((h,i)=>[h,mmss(S.gap[i]),S.alt[i],S.lap[i]+1]),hovertemplate:'Lap %{customdata[3]}<br>HR %{customdata[0]} · GAP %{customdata[1]}<br>%{customdata[2]:.0f} '+EU+'<extra></extra>'},
+    {x:[],y:[],mode:'markers',marker:{size:13,color:c.ink,line:{width:3,color:c.bg}},hoverinfo:'skip'}];
+  if(sel!=null){const ix=[];for(let i=0;i<N;i++)if(S.lap[i]===sel)ix.push(i);tr.splice(1,0,{x:ix.map(i=>S.x[i]),y:ix.map(i=>S.y[i]),mode:'lines',line:{color:c.ink,width:4},hoverinfo:'skip'})}
+  Plotly.react('rt',tr,lay(c,{margin:{l:66,r:8,t:8,b:36},showlegend:false,hovermode:'closest',
+    xaxis:ax(c,{ticksuffix:' '+DU,showgrid:false}),yaxis:ax(c,{ticksuffix:' '+DU,scaleanchor:'x',showgrid:false})}),base);
+}
+function drawRP(c){
+  const x=work.map((l,k)=>'R'+(k+1)),cd=work.map(l=>[l.n,mmss(l.gap_s),mmss(l.pace_s),mmss(l.effort_s),l.gain,l.loss]);
+  const allp=work.flatMap(l=>[l.gap_s,l.pace_s,l.effort_s]).filter(Boolean);
+  const sz=work.map(l=>l.n-1===sel?14:9);
+  const hv='Lap %{customdata[0]}<br>GAP %{customdata[1]} · pace %{customdata[2]} · COROS %{customdata[3]}<br>+%{customdata[4]} / −%{customdata[5]} '+EU;
+  Plotly.react('rp',[
+    {x,y:work.map(l=>l.pace_s),yaxis:'y',name:'Raw pace',mode:'lines+markers',line:{color:c.pace,width:1.2,dash:'dot'},marker:{size:sz,symbol:'circle-open',color:c.pace,line:{width:2}},customdata:cd,hovertemplate:hv+'<extra>Raw pace</extra>'},
+    {x,y:work.map(l=>l.effort_s),yaxis:'y',name:'COROS effort',mode:'markers',marker:{size:sz.map(s=>s-1),symbol:'diamond',color:c.co,line:{width:2,color:c.bg}},customdata:cd,hovertemplate:hv+'<extra>COROS</extra>'},
+    {x,y:work.map(l=>l.gap_s),yaxis:'y',name:'GAP',mode:'lines+markers',line:{color:c.gap,width:2},marker:{size:sz,color:c.gap,line:{width:2,color:c.bg}},customdata:cd,hovertemplate:hv+'<extra>GAP</extra>'},
+    {x,y:work.map(l=>l.hr),yaxis:'y2',name:'Heart rate',mode:'lines+markers',line:{color:c.hr,width:2},marker:{size:sz,color:c.hr,line:{width:2,color:c.bg}},customdata:cd,hovertemplate:'%{y:.0f} bpm<extra>Lap %{customdata[0]}</extra>'},
+    {x,y:work.map(l=>l.mpb),yaxis:'y3',name:'m / beat',mode:'lines+markers',line:{color:c.ink,width:1.5},marker:{size:sz,color:c.ink,line:{width:2,color:c.bg}},customdata:cd,hovertemplate:'%{y:.2f} '+EU+' per beat<extra>Lap %{customdata[0]}</extra>'}
+  ],lay(c,{margin:{l:52,r:10,t:8,b:30},hovermode:'closest',legend:{orientation:'h',x:0,y:-.1,font:{color:c.ink}},
+    xaxis:ax(c,{anchor:'y3',fixedrange:true}),
+    yaxis:ax(c,{domain:[.56,1],fixedrange:true,range:[Math.max(...allp)+8,Math.min(...allp)-8],...ticks(Math.min(...allp)-8,Math.max(...allp)+8,15),title:{text:PU}}),
+    yaxis2:ax(c,{domain:[.28,.5],fixedrange:true,title:{text:'bpm'}}),
+    yaxis3:ax(c,{domain:[0,.22],fixedrange:true,title:{text:EU+'/beat'}})}),base);
+}
+function drawSC(c){
+  const groups=[['work','circle','Work'],['recovery','circle-open','Recovery'],['warmup','square-open','Warm-up'],['cooldown','square-open','Cool-down']];
+  const Ls=L.filter(l=>l[EK]&&l.hr),xs=Ls.map(l=>l[EK]),tmax=Math.max(...L.map(l=>l.mid_t||0))/60;
+  const tr=groups.map(([k,sym,nm],gi)=>{const g=Ls.filter(l=>l.kind===k);return{x:g.map(l=>l[EK]),y:g.map(l=>l.hr),name:nm,mode:'markers+text',text:g.map(l=>k==='work'?'L'+l.n:''),textposition:'top center',textfont:{size:10,color:c.mu},
+    marker:{symbol:sym,size:g.map(l=>l.n-1===sel?18:12),color:g.map(l=>l.mid_t/60),cmin:0,cmax:tmax,colorscale:seqScale,showscale:gi===0,
+      colorbar:{thickness:10,len:.8,outlinewidth:0,tickfont:{color:c.mu},title:{text:'min',font:{color:c.mu,size:12}}},line:{width:sym==='circle'?2:2.5,color:sym==='circle'?g.map(l=>l.n-1===sel?c.ink:c.bg):undefined}},
+    customdata:g.map(l=>[l.n,KIND[l.kind],mmss(l[EK]),Math.round(l.mid_t/60)]),hovertemplate:'Lap %{customdata[0]} · %{customdata[1]}<br>%{customdata[2]} '+PU+' · HR %{y:.0f}<br>at %{customdata[3]} min<extra></extra>'}});
+  const lo=Math.min(...xs)-10,hi=Math.max(...xs)+10;
+  Plotly.react('sc',tr,lay(c,{margin:{l:52,r:8,t:8,b:46},hovermode:'closest',legend:{orientation:'h',x:0,y:-.2,font:{color:c.ink}},
+    xaxis:ax(c,{range:[hi,lo],...ticks(lo,hi,hi-lo>200?60:30),fixedrange:true,title:{text:{gap_s:'Lap GAP',pace_s:'Lap raw pace',effort_s:'Lap COROS effort'}[EK]+' '+PU+' (faster →)'}}),
+    yaxis:ax(c,{fixedrange:true,title:{text:'Lap HR (bpm)'}})}),base);
+}
+function drawTB(){
+  $('tb').innerHTML=L.map(l=>`<tr tabindex="0" data-k="${l.n-1}" class="${l.n-1===sel?'on ':''}${l.kind==='work'?'':'rec'}"><td>L${l.n}</td><td>${KIND[l.kind]}${l.paused>=15?` <span class="tag">paused ${Math.round(l.paused)} s</span>`:''}</td><td>${dk(l.dist).toFixed(2)} ${DU}</td><td>${hms(l.timer)}</td><td>${mmss(l.pace)}</td><td><b>${mmss(l.gap_s)}</b></td><td>${mmss(l.effort_s)}</td><td>+${l.gain} / −${l.loss}</td><td>${l.hr!=null?Math.round(l.hr):'–'}</td><td>${l.hr_max??'–'}</td><td>${l.mpb!=null?l.mpb.toFixed(2):'–'}</td><td>${l.power??'–'} W</td><td>${l.cad??'–'}</td></tr>`).join('');
+}
+function draw(){const c=C();drawTS(c);drawRT(c);drawRP(c);drawSC(c);drawTB()}
+function drawSel(){const c=C();drawTS(c);drawRT(c);drawRP(c);drawSC(c);drawTB()}
+
+// ---- events ----
+const pick=k=>{sel=sel===k?null:k;drawSel()};
+$('tb').addEventListener('click',e=>{const r=e.target.closest('tr');if(r)pick(+r.dataset.k)});
+$('tb').addEventListener('keydown',e=>{const r=e.target.closest('tr');if(r&&(e.key==='Enter'||e.key===' ')){e.preventDefault();pick(+r.dataset.k)}});
+const seg=(id,fn)=>$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$(id).querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));fn(b.dataset.v)});
+seg('xSeg',v=>{X=v;drawTS(C())});seg('bSeg',v=>{B=v;drawTS(C())});seg('rSeg',v=>{RC=v;drawRT(C())});seg('eSeg',v=>{EK=v;drawSC(C())});
+$('ckEff').addEventListener('change',e=>{eff=e.target.checked;drawTS(C())});
+draw();
+const near=x=>{const a=X==='d'?S.d:S.t,k=X==='d'?x*(IMP?MI:1000):x*60;let lo=0,hi=N-1;while(lo<hi){const m=(lo+hi)>>1;a[m]<k?lo=m+1:hi=m}return lo};
+const rt=$('rt'),ts=$('ts');
+ts.on('plotly_hover',e=>{const i=near(e.points[0].x);Plotly.restyle(rt,{x:[[S.x[i]]],y:[[S.y[i]]]},[rt.data.length-1])});
+ts.on('plotly_unhover',()=>Plotly.restyle(rt,{x:[[]],y:[[]]},[rt.data.length-1]));
+ts.on('plotly_click',e=>{const i=near(e.points[0].x);pick(S.lap[i])});
+rt.on('plotly_click',e=>{const p=e.points[0];if(p.curveNumber===0)pick(S.lap[p.pointIndex])});
+$('rp').on('plotly_click',e=>pick(work[e.points[0].pointIndex].n-1));
+$('sc').on('plotly_click',e=>{const n=e.points[0].customdata[0];pick(n-1)});
+const mo=new MutationObserver(draw);mo.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
+}
+</script>
+</body></html>
